@@ -1,0 +1,27 @@
+# Makes src/churn_pipeline installable, so notebooks, tests and the Prefect flow
+# can all write "from churn_pipeline import ..." without sys.path tricks.
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "churn-pipeline"
+version = "0.1.0"
+description = "Telecom churn data pipeline (Cell2Cell): ingestion, pre-processing, EDA"
+requires-python = ">=3.11"
+# Libraries the package itself imports. The Prefect cloud worker installs the package with
+# "pip install git+<repo URL>", so these must be declared here (same pins as requirements.txt).
+# Prefect is not listed: the worker image already has it.
+dependencies = [
+    "pandas==2.3.3",
+    "numpy==2.3.5",
+    "scipy==1.16.3",
+    "scikit-learn==1.7.2",
+    "matplotlib==3.10.7",
+    "seaborn==0.13.2",
+    "kagglehub==0.3.13",
+]
+
+# "src layout": the package lives in src/, so only installed code can be imported.
+[tool.setuptools.packages.find]
+where = ["src"]
