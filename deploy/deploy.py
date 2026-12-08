@@ -32,7 +32,10 @@ def main() -> None:
         parameters=PARAMETERS,
         description="Automated pre-processing (1.3) and EDA (1.4) of the Cell2Cell churn data.",
         tags=["churn", "assignment-1"],
-        # No schedule yet: it is added in step 5d, right before the screenshots.
+        # 1.5: run every 2 minutes. A run takes about 1 minute end to end (step 5c-3), and the
+        # work pool's concurrency limit of 1 stops runs from overlapping.
+        # Pause the schedule after the demo to save free-plan minutes (step 5e).
+        interval=120,
     )
     print(f"Deployment ready: churn-pipeline/{DEPLOYMENT_NAME} (id {deployment_id})")
 
