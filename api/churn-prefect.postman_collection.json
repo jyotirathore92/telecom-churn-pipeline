@@ -1,0 +1,335 @@
+{
+  "info": {
+    "name": "Telecom churn pipeline - Prefect Cloud REST API",
+    "description": "Sub-Objective 2: retrieve application details (deployment, schedule, flow runs, logs, work pool, artifacts) from the Prefect Cloud REST API and verify HTTP status codes.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{api_key}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "deployment_id",
+      "value": ""
+    },
+    {
+      "key": "flow_run_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Deployment details",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+              "const d = pm.response.json();",
+              "pm.test(\"Deployment is churn-every-2-min\", () => pm.expect(d.name).to.eql(\"churn-every-2-min\"));",
+              "pm.test(\"Runs on the managed work pool\", () => pm.expect(d.work_pool_name).to.eql(\"churn-managed-pool\"));",
+              "pm.collectionVariables.set(\"deployment_id\", d.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/deployments/name/churn-pipeline/churn-every-2-min",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "deployments",
+            "name",
+            "churn-pipeline",
+            "churn-every-2-min"
+          ]
+        },
+        "description": "Reads the deployment by flow name + deployment name: work pool, entrypoint, code source, parameters. Saves its id for requests 2 and 3."
+      }
+    },
+    {
+      "name": "2. Deployment schedule",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+              "const s = pm.response.json();",
+              "pm.test(\"Interval is 120 seconds\", () => pm.expect(s[0].schedule.interval).to.eql(120));",
+              "pm.test(\"Schedule is paused\", () => pm.expect(s[0].active).to.eql(false));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/deployments/{{deployment_id}}/schedules",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "deployments",
+            "{{deployment_id}}",
+            "schedules"
+          ]
+        },
+        "description": "Reads the deployment's schedules: a 120-second interval, currently paused (active = false)."
+      }
+    },
+    {
+      "name": "3. Flow runs of the deployment",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+              "const runs = pm.response.json();",
+              "pm.test(\"At least one run returned\", () => pm.expect(runs.length).to.be.above(0));",
+              "pm.test(\"Latest run completed\", () => pm.expect(runs[0].state_type).to.eql(\"COMPLETED\"));",
+              "pm.collectionVariables.set(\"flow_run_id\", runs[0].id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/flow_runs/filter",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "flow_runs",
+            "filter"
+          ]
+        },
+        "description": "Lists the 10 most recent runs of the deployment with their state and run time. POST because the filter is sent as a JSON body. Saves the latest run id for requests 4 and 6.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"deployments\": {\n    \"id\": {\n      \"any_\": [\n        \"{{deployment_id}}\"\n      ]\n    }\n  },\n  \"sort\": \"START_TIME_DESC\",\n  \"limit\": 10\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "4. Logs of the latest run",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+              "const logs = pm.response.json();",
+              "pm.test(\"Log lines returned\", () => pm.expect(logs.length).to.be.above(0));",
+              "pm.test(\"Contains the imputation log line\", () =>",
+              "    pm.expect(logs.some(l => l.message.includes(\"Median imputation\"))).to.be.true);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/logs/filter",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "logs",
+            "filter"
+          ]
+        },
+        "description": "Reads all log lines of the latest run, oldest first: task summaries and the package's own log lines.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"logs\": {\n    \"flow_run_id\": {\n      \"any_\": [\n        \"{{flow_run_id}}\"\n      ]\n    }\n  },\n  \"sort\": \"TIMESTAMP_ASC\",\n  \"limit\": 200\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "5. Work pool details",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+              "const w = pm.response.json();",
+              "pm.test(\"Type is prefect:managed\", () => pm.expect(w.type).to.eql(\"prefect:managed\"));",
+              "pm.test(\"Status is READY\", () => pm.expect(w.status).to.eql(\"READY\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/work_pools/churn-managed-pool",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "work_pools",
+            "churn-managed-pool"
+          ]
+        },
+        "description": "Reads the work pool: type prefect:managed (Serverless), status, concurrency limit."
+      }
+    },
+    {
+      "name": "6. Artifacts of the latest run",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+              "const keys = pm.response.json().map(a => a.key);",
+              "pm.test(\"Summary statistics artifact present\", () => pm.expect(keys).to.include(\"summary-statistics\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/artifacts/filter",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "artifacts",
+            "filter"
+          ]
+        },
+        "description": "Reads the artifacts the latest run published: summary statistics, missing values, run summary.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"artifacts\": {\n    \"flow_run_id\": {\n      \"any_\": [\n        \"{{flow_run_id}}\"\n      ]\n    }\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "7. Negative test: no API key (401)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 401 without an API key\", () => pm.response.to.have.status(401));",
+              "pm.test(\"Says not authenticated\", () => pm.expect(pm.response.json().detail).to.eql(\"Not authenticated\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/deployments/name/churn-pipeline/churn-every-2-min",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "deployments",
+            "name",
+            "churn-pipeline",
+            "churn-every-2-min"
+          ]
+        },
+        "description": "Same as request 1 but without authentication: the API must refuse it with 401 Unauthorized.",
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "8. Negative test: unknown deployment (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 404 for an unknown deployment\", () => pm.response.to.have.status(404));",
+              "pm.test(\"Says deployment not found\", () => pm.expect(pm.response.json().detail).to.eql(\"Deployment not found\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/deployments/name/churn-pipeline/does-not-exist",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "deployments",
+            "name",
+            "churn-pipeline",
+            "does-not-exist"
+          ]
+        },
+        "description": "Asks for a deployment that does not exist: the API must answer 404 Not Found."
+      }
+    }
+  ]
+}
